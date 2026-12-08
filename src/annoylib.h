@@ -162,6 +162,11 @@ inline bool remap_memory_and_truncate(void** _ptr, int _fd, size_t old_size, siz
     return ok;
 }
 
+template<typename Metric, typename T>
+struct DistanceType {
+  typedef T type;
+};
+
 namespace {
 
 template<typename S, typename Node>
@@ -384,8 +389,9 @@ inline void two_means(const vector<Node*>& nodes, int f, Random& random, bool co
   int ic = 1, jc = 1;
   for (int l = 0; l < iteration_steps; l++) {
     size_t k = random.index(count);
-    T di = ic * Distance::distance(p, nodes[k], f),
-      dj = jc * Distance::distance(q, nodes[k], f);
+    typedef typename DistanceType<Distance, T>::type Dist;
+    Dist di = ic * Distance::distance(p, nodes[k], f);
+    Dist dj = jc * Distance::distance(q, nodes[k], f);
     T norm = cosine ? Distance::template get_norm<T, Node>(nodes[k], f) : 1;
     if (!(norm > T(0))) {
       continue;
@@ -843,7 +849,21 @@ struct Minkowski : Base {
 struct Euclidean : Minkowski {
   template<typename S, typename T>
   static inline T distance(const Node<S, T>* x, const Node<S, T>* y, int f) {
-    return euclidean_distance(x->v, y->v, f);    
+    return euclidean_distance(x->v, y->v, f);
+  }
+  template<typename S>
+  static inline double distance(const Node<S, float>* x, const Node<S, float>* y, int f) {
+    const float squared = euclidean_distance(x->v, y->v, f);
+    if (squared >= numeric_limits<float>::min() && squared < numeric_limits<float>::max())
+      return squared;
+
+    // A representable distance can have a subnormal, zero, or infinite float square.
+    double sum = 0.0;
+    for (int i = 0; i < f; ++i) {
+      const double diff = static_cast<double>(x->v[i]) - y->v[i];
+      sum += diff * diff;
+    }
+    return sum;
   }
   template<typename S, typename T, typename Random>
   static inline void create_split(const vector<Node<S, T>*>& nodes, int f, size_t s, Random& random, Node<S, T>* n) {
@@ -869,6 +889,12 @@ struct Euclidean : Minkowski {
     return "euclidean";
   }
 
+};
+
+// Preserve squared Euclidean distances until after candidate sorting and the square root.
+template<>
+struct DistanceType<Euclidean, float> {
+  typedef double type;
 };
 
 struct Manhattan : Minkowski {
@@ -1482,7 +1508,8 @@ protected:
     // Get distances for all items
     // To avoid calculating distance multiple times for any items, sort by id
     std::sort(nns.begin(), nns.end());
-    vector<pair<T, S> > nns_dist;
+    typedef typename DistanceType<D, T>::type Dist;
+    vector<pair<Dist, S> > nns_dist;
     S last = -1;
     for (size_t i = 0; i < nns.size(); i++) {
       S j = nns[i]; 
