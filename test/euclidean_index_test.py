@@ -12,6 +12,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
+import math
 import random
 
 import numpy
@@ -170,3 +171,32 @@ def test_rounding_error():
     i.add_item(0, [0.7125930])
     i.add_item(1, [0.7123166])
     assert i.get_distance(0, 1) >= 0.0
+
+
+@pytest.mark.parametrize("scale", [1e-25, 1e-22, 1.0, 1e20])
+@pytest.mark.parametrize("dimension", [2, 33])
+def test_euclidean_distance_range(scale, dimension, tmp_path):
+    index = AnnoyIndex(dimension, "euclidean")
+    for item, factor in enumerate([2, 1, 0]):
+        index.add_item(item, [3 * factor * scale, 4 * factor * scale] + [0] * (dimension - 2))
+    index.build(1)
+    filename = str(tmp_path / "euclidean.ann")
+    index.save(filename)
+    loaded = AnnoyIndex(dimension, "euclidean")
+    loaded.load(filename)
+
+    for source in (index, loaded):
+        origin = source.get_item_vector(2)
+        expected = [
+            math.sqrt(sum((x - y) ** 2 for x, y in zip(source.get_item_vector(item), origin)))
+            for item in (2, 1, 0)
+        ]
+        assert source.get_distance(2, 2) == 0.0
+        for item, distance in zip((2, 1, 0), expected):
+            assert source.get_distance(2, item) == pytest.approx(distance, rel=1e-6, abs=0)
+        for ids, distances in (
+            source.get_nns_by_item(2, 3, include_distances=True),
+            source.get_nns_by_vector(origin, 3, include_distances=True),
+        ):
+            assert ids == [2, 1, 0]
+            assert distances == pytest.approx(expected, rel=1e-6, abs=0)
