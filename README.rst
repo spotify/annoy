@@ -1,7 +1,7 @@
 Annoy
 -----
 
-
+`简体中文 <README.zh-CN.md>`__
 
 .. figure:: https://raw.github.com/spotify/annoy/master/ann.png
    :alt: Annoy example
