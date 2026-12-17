@@ -116,6 +116,21 @@ def test_unknown_distance():
         AnnoyIndex(10, "banana")
 
 
+def test_non_positive_dimension():
+    for f in [0, -1]:
+        with pytest.raises(ValueError):
+            AnnoyIndex(f, "euclidean")
+        with pytest.raises(ValueError):
+            AnnoyIndex(f, "hamming")
+
+
+def test_dimension_is_read_only():
+    i = AnnoyIndex(2, "euclidean")
+    with pytest.raises(AttributeError):
+        i.f = -1
+    assert i.f == 2
+
+
 def test_metric_kwarg():
     # Issue 211
     i = AnnoyIndex(2, metric="euclidean")

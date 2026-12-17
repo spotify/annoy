@@ -146,8 +146,15 @@ py_an_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
   const char *metric = NULL;
 
   static char const * kwlist[] = {"f", "metric", NULL};
-  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "i|s", (char**)kwlist, &self->f, &metric))
+  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "i|s", (char**)kwlist, &self->f, &metric)) {
+    Py_DECREF(self);
     return NULL;
+  }
+  if (self->f <= 0) {
+    PyErr_SetString(PyExc_ValueError, "Vector dimension must be positive");
+    Py_DECREF(self);
+    return NULL;
+  }
   if (!metric) {
     // This keeps coming up, see #368 etc
     PyErr_WarnEx(PyExc_FutureWarning, "The default argument for metric will be removed "
@@ -165,6 +172,7 @@ py_an_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
     self->ptr = new AnnoyIndex<int32_t, float, DotProduct, Kiss64Random, AnnoyIndexThreadedBuildPolicy>(self->f);
   } else {
     PyErr_SetString(PyExc_ValueError, "No such metric");
+    Py_DECREF(self);
     return NULL;
   }
 
@@ -192,7 +200,7 @@ py_an_dealloc(py_annoy* self) {
 
 
 static PyMemberDef py_annoy_members[] = {
-  {(char*)"f", T_INT, offsetof(py_annoy, f), 0,
+  {(char*)"f", T_INT, offsetof(py_annoy, f), READONLY,
    (char*)""},
   {NULL}	/* Sentinel */
 };
