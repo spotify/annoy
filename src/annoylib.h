@@ -659,7 +659,7 @@ struct DotProduct : Angular {
   }
 
   template<typename T, typename S, typename Node>
-  static inline void preprocess(void* nodes, size_t _s, const S node_count, const int f) {
+  static inline bool preprocess(void* nodes, size_t _s, const S node_count, const int f, char** error=NULL) {
     // This uses a method from Microsoft Research for transforming inner product spaces to cosine/angular-compatible spaces.
     // (Bachrach et al., 2014, see https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/XboxInnerProduct.pdf)
 
@@ -667,6 +667,11 @@ struct DotProduct : Angular {
     for (S i = 0; i < node_count; i++) {
       Node* node = get_node_ptr<S, Node>(nodes, _s, i);
       T d = dot(node->v, node->v, f);
+      // An infinite maximum would make the extra coordinate sqrt(inf - inf).
+      if (d > std::numeric_limits<T>::max()) {
+        set_error_from_string(error, "Dot product squared norm overflow. Rescale the vectors before building.");
+        return false;
+      }
       T norm = d < 0 ? 0 : sqrt(d);
       node->dot_factor = norm;
       node->built = false;
@@ -691,6 +696,7 @@ struct DotProduct : Angular {
       node->norm = pow(max_norm, static_cast<T>(2.0));
       node->dot_factor = dot_factor;
     }
+    return true;
   }
 
   template<typename T, typename S, typename Node>
@@ -1045,7 +1051,8 @@ public:
       return false;
     }
 
-    D::template preprocess<T, S, Node>(_nodes, _s, _n_items, _f);
+    if (!_preprocess(D::template preprocess<T, S, Node>, error))
+      return false;
 
     _n_nodes = _n_items;
 
@@ -1296,6 +1303,16 @@ public:
   }
 
 protected:
+  // Keep the original void hook for metrics that don't report build errors.
+  bool _preprocess(void (*fn)(void*, size_t, S, int), char**) {
+    fn(_nodes, _s, _n_items, _f);
+    return true;
+  }
+
+  bool _preprocess(bool (*fn)(void*, size_t, S, int, char**), char** error) {
+    return fn(_nodes, _s, _n_items, _f, error);
+  }
+
   void _reallocate_nodes(S n) {
     const double reallocation_factor = 1.3;
     S new_nodes_size = std::max(n, (S) ((_nodes_size + 1) * reallocation_factor));

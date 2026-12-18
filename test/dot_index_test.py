@@ -28,6 +28,17 @@ def recall(retrieved, relevant):
     return float(len(set(relevant) & set(retrieved))) / float(len(set(relevant)))
 
 
+def test_build_rejects_overflowing_squared_norm():
+    i = AnnoyIndex(4, "dot")
+    i.add_item(0, [1e19] * 4)
+    with pytest.raises(Exception, match="squared norm"):
+        i.build(1, n_jobs=1)
+
+    i.add_item(0, [1e18] * 4)
+    i.build(1, n_jobs=1)
+    assert i.get_distance(0, 0) == pytest.approx(4e36)
+
+
 def test_get_nns_by_vector():
     f = 2
     i = AnnoyIndex(f, "dot")
