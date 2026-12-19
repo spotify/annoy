@@ -87,6 +87,14 @@ private:
 public:
   HammingWrapper(int f) : _f_external(f), _f_internal((f + 63) / 64), _index((f + 63) / 64) {};
   bool add_item(int32_t item, const float* w, char**error) {
+    // Packing would silently map NaN/infinity to a 0/1 bit, so reject
+    // non-finite components here like the float metrics do in add_item.
+    for (int32_t i = 0; i < _f_external; i++) {
+      if (!is_finite_component(w[i])) {
+        set_error_from_string(error, "Vector components must be finite (no NaN or infinity)");
+        return false;
+      }
+    }
     vector<uint64_t> w_internal(_f_internal, 0);
     _pack(w, &w_internal[0]);
     return _index.add_item(item, &w_internal[0], error);
