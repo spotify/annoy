@@ -12,6 +12,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
+import math
 import os
 import random
 
@@ -277,3 +278,16 @@ def test_very_large_index():
 
     # Sanity check number of trees
     assert m.get_n_trees() == n_trees
+
+
+@pytest.mark.parametrize("metric", ["angular", "euclidean", "manhattan", "dot", "hamming"])
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_add_item_rejects_non_finite_components(metric, bad):
+    i = AnnoyIndex(2, metric)
+    i.add_item(0, [0.5, 1.0])
+    with pytest.raises(Exception, match="finite"):
+        i.add_item(1, [bad, 1.0])
+    # The rejected item must not be counted or searchable.
+    assert i.get_n_items() == 1
+    i.build(2)
+    assert i.get_nns_by_vector([0.5, 1.0], 1) == [0]

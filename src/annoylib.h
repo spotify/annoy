@@ -140,6 +140,27 @@ inline void set_error_from_string(char **error, const char* msg) {
   }
 }
 
+// isfinite() cannot be used for input validation here: the Python
+// extension is built with -ffast-math, whose -ffinite-math-only folds
+// isfinite() to true. Inspect the exponent bits instead (an all-ones
+// exponent means NaN or infinity).
+inline bool is_finite_component(float x) {
+  uint32_t bits;
+  memcpy(&bits, &x, sizeof(bits));
+  return (bits & 0x7f800000u) != 0x7f800000u;
+}
+
+inline bool is_finite_component(double x) {
+  uint64_t bits;
+  memcpy(&bits, &x, sizeof(bits));
+  return (bits & 0x7ff0000000000000ull) != 0x7ff0000000000000ull;
+}
+
+template<typename T>
+inline bool is_finite_component(T) {
+  return true;  // Integer components (e.g. packed hamming vectors)
+}
+
 
 using std::vector;
 using std::pair;
@@ -988,6 +1009,12 @@ public:
     if (_loaded) {
       set_error_from_string(error, "You can't add an item to a loaded index");
       return false;
+    }
+    for (int z = 0; z < _f; z++) {
+      if (!is_finite_component(w[z])) {
+        set_error_from_string(error, "Vector components must be finite (no NaN or infinity)");
+        return false;
+      }
     }
     _allocate_size(item + 1);
     Node* n = _get(item);
