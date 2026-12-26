@@ -210,18 +210,40 @@ inline float hsum256_ps_avx(__m256 v) {
   return _mm_cvtss_f32(x32);
 }
 
+inline __m256 fmadd256_ps_avx(__m256 a, __m256 b, __m256 c) {
+#if defined(__FMA__)
+  return _mm256_fmadd_ps(a, b, c);
+#else
+  return _mm256_add_ps(_mm256_mul_ps(a, b), c);
+#endif
+}
+
 template<>
 inline float dot<float>(const float* x, const float *y, int f) {
   float result = 0;
   if (f > 7) {
-    __m256 d = _mm256_setzero_ps();
+    __m256 d0 = _mm256_setzero_ps();
+    if (f > 31) {
+      __m256 d1 = _mm256_setzero_ps();
+      __m256 d2 = _mm256_setzero_ps();
+      __m256 d3 = _mm256_setzero_ps();
+      for (; f > 31; f -= 32) {
+        d0 = fmadd256_ps_avx(_mm256_loadu_ps(x), _mm256_loadu_ps(y), d0);
+        d1 = fmadd256_ps_avx(_mm256_loadu_ps(x + 8), _mm256_loadu_ps(y + 8), d1);
+        d2 = fmadd256_ps_avx(_mm256_loadu_ps(x + 16), _mm256_loadu_ps(y + 16), d2);
+        d3 = fmadd256_ps_avx(_mm256_loadu_ps(x + 24), _mm256_loadu_ps(y + 24), d3);
+        x += 32;
+        y += 32;
+      }
+      d0 = _mm256_add_ps(_mm256_add_ps(d0, d1), _mm256_add_ps(d2, d3));
+    }
     for (; f > 7; f -= 8) {
-      d = _mm256_add_ps(d, _mm256_mul_ps(_mm256_loadu_ps(x), _mm256_loadu_ps(y)));
+      d0 = fmadd256_ps_avx(_mm256_loadu_ps(x), _mm256_loadu_ps(y), d0);
       x += 8;
       y += 8;
     }
     // Sum all floats in dot register.
-    result += hsum256_ps_avx(d);
+    result += hsum256_ps_avx(d0);
   }
   // Don't forget the remaining values.
   for (; f > 0; f--) {
@@ -237,17 +259,31 @@ inline float manhattan_distance<float>(const float* x, const float* y, int f) {
   float result = 0;
   int i = f;
   if (f > 7) {
-    __m256 manhattan = _mm256_setzero_ps();
-    __m256 minus_zero = _mm256_set1_ps(-0.0f);
+    __m256 m0 = _mm256_setzero_ps();
+    const __m256 minus_zero = _mm256_set1_ps(-0.0f);
+    if (i > 31) {
+      __m256 m1 = _mm256_setzero_ps();
+      __m256 m2 = _mm256_setzero_ps();
+      __m256 m3 = _mm256_setzero_ps();
+      for (; i > 31; i -= 32) {
+        m0 = _mm256_add_ps(m0, _mm256_andnot_ps(minus_zero, _mm256_sub_ps(_mm256_loadu_ps(x), _mm256_loadu_ps(y))));
+        m1 = _mm256_add_ps(m1, _mm256_andnot_ps(minus_zero, _mm256_sub_ps(_mm256_loadu_ps(x + 8), _mm256_loadu_ps(y + 8))));
+        m2 = _mm256_add_ps(m2, _mm256_andnot_ps(minus_zero, _mm256_sub_ps(_mm256_loadu_ps(x + 16), _mm256_loadu_ps(y + 16))));
+        m3 = _mm256_add_ps(m3, _mm256_andnot_ps(minus_zero, _mm256_sub_ps(_mm256_loadu_ps(x + 24), _mm256_loadu_ps(y + 24))));
+        x += 32;
+        y += 32;
+      }
+      m0 = _mm256_add_ps(_mm256_add_ps(m0, m1), _mm256_add_ps(m2, m3));
+    }
     for (; i > 7; i -= 8) {
       const __m256 x_minus_y = _mm256_sub_ps(_mm256_loadu_ps(x), _mm256_loadu_ps(y));
       const __m256 distance = _mm256_andnot_ps(minus_zero, x_minus_y); // Absolute value of x_minus_y (forces sign bit to zero)
-      manhattan = _mm256_add_ps(manhattan, distance);
+      m0 = _mm256_add_ps(m0, distance);
       x += 8;
       y += 8;
     }
     // Sum all floats in manhattan register.
-    result = hsum256_ps_avx(manhattan);
+    result = hsum256_ps_avx(m0);
   }
   // Don't forget the remaining values.
   for (; i > 0; i--) {
@@ -262,15 +298,33 @@ template<>
 inline float euclidean_distance<float>(const float* x, const float* y, int f) {
   float result=0;
   if (f > 7) {
-    __m256 d = _mm256_setzero_ps();
+    __m256 d0 = _mm256_setzero_ps();
+    if (f > 31) {
+      __m256 d1 = _mm256_setzero_ps();
+      __m256 d2 = _mm256_setzero_ps();
+      __m256 d3 = _mm256_setzero_ps();
+      for (; f > 31; f -= 32) {
+        const __m256 diff0 = _mm256_sub_ps(_mm256_loadu_ps(x), _mm256_loadu_ps(y));
+        const __m256 diff1 = _mm256_sub_ps(_mm256_loadu_ps(x + 8), _mm256_loadu_ps(y + 8));
+        const __m256 diff2 = _mm256_sub_ps(_mm256_loadu_ps(x + 16), _mm256_loadu_ps(y + 16));
+        const __m256 diff3 = _mm256_sub_ps(_mm256_loadu_ps(x + 24), _mm256_loadu_ps(y + 24));
+        d0 = fmadd256_ps_avx(diff0, diff0, d0);
+        d1 = fmadd256_ps_avx(diff1, diff1, d1);
+        d2 = fmadd256_ps_avx(diff2, diff2, d2);
+        d3 = fmadd256_ps_avx(diff3, diff3, d3);
+        x += 32;
+        y += 32;
+      }
+      d0 = _mm256_add_ps(_mm256_add_ps(d0, d1), _mm256_add_ps(d2, d3));
+    }
     for (; f > 7; f -= 8) {
       const __m256 diff = _mm256_sub_ps(_mm256_loadu_ps(x), _mm256_loadu_ps(y));
-      d = _mm256_add_ps(d, _mm256_mul_ps(diff, diff)); // no support for fmadd in AVX...
+      d0 = fmadd256_ps_avx(diff, diff, d0);
       x += 8;
       y += 8;
     }
     // Sum all floats in dot register.
-    result = hsum256_ps_avx(d);
+    result = hsum256_ps_avx(d0);
   }
   // Don't forget the remaining values.
   for (; f > 0; f--) {
