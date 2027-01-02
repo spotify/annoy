@@ -146,8 +146,15 @@ py_an_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
   const char *metric = NULL;
 
   static char const * kwlist[] = {"f", "metric", NULL};
-  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "i|s", (char**)kwlist, &self->f, &metric))
+  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "i|s", (char**)kwlist, &self->f, &metric)) {
+    Py_DECREF(self);
     return NULL;
+  }
+  if (self->f < 0) {
+    PyErr_SetString(PyExc_ValueError, "f must be a non-negative integer");
+    Py_DECREF(self);
+    return NULL;
+  }
   if (!metric) {
     // This keeps coming up, see #368 etc
     PyErr_WarnEx(PyExc_FutureWarning, "The default argument for metric will be removed "
@@ -165,6 +172,7 @@ py_an_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
     self->ptr = new AnnoyIndex<int32_t, float, DotProduct, Kiss64Random, AnnoyIndexThreadedBuildPolicy>(self->f);
   } else {
     PyErr_SetString(PyExc_ValueError, "No such metric");
+    Py_DECREF(self);
     return NULL;
   }
 
@@ -179,7 +187,7 @@ py_an_init(py_annoy *self, PyObject *args, PyObject *kwargs) {
   int f;
   static char const * kwlist[] = {"f", "metric", NULL};
   if (!PyArg_ParseTupleAndKeywords(args, kwargs, "i|s", (char**)kwlist, &f, &metric))
-    return (int) NULL;
+    return -1;
   return 0;
 }
 
