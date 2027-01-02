@@ -1010,6 +1010,9 @@ public:
   }
     
   bool on_disk_build(const char* file, char** error=NULL) {
+    R seed = _seed;
+    unload();
+    _seed = seed;
     _on_disk = true;
 #ifndef _MSC_VER
     _fd = open(file, O_RDWR | O_CREAT | O_TRUNC, (int) 0600);
@@ -1024,13 +1027,22 @@ public:
     _nodes_size = 1;
     if (ftruncate(_fd, ANNOYLIB_FTRUNCATE_SIZE(_s) * ANNOYLIB_FTRUNCATE_SIZE(_nodes_size)) == -1) {
       set_error_from_errno(error, "Unable to truncate");
+      _close_fd();
+      _on_disk = false;
       return false;
     }
 #ifdef MAP_POPULATE
-    _nodes = (Node*) mmap(0, _s * _nodes_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, _fd, 0);
+    void* mapped = mmap(0, _s * _nodes_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, _fd, 0);
 #else
-    _nodes = (Node*) mmap(0, _s * _nodes_size, PROT_READ | PROT_WRITE, MAP_SHARED, _fd, 0);
+    void* mapped = mmap(0, _s * _nodes_size, PROT_READ | PROT_WRITE, MAP_SHARED, _fd, 0);
 #endif
+    if (mapped == MAP_FAILED) {
+      set_error_from_errno(error, "Unable to mmap");
+      _close_fd();
+      _on_disk = false;
+      return false;
+    }
+    _nodes = (Node*) mapped;
     return true;
   }
     
@@ -1113,6 +1125,7 @@ public:
 
       if (fwrite(_nodes, _s, _n_nodes, f) != (size_t) _n_nodes) {
         set_error_from_errno(error, "Unable to write");
+        fclose(f);
         return false;
       }
 
@@ -1136,6 +1149,15 @@ public:
     _on_disk = false;
     _seed = Random::default_seed;
     _roots.clear();
+  }
+
+  void _close_fd() {
+#ifndef _MSC_VER
+    close(_fd);
+#else
+    _close(_fd);
+#endif
+    _fd = 0;
   }
 
   void unload() {
@@ -1165,6 +1187,7 @@ public:
   }
 
   bool load(const char* filename, bool prefault=false, char** error=NULL) {
+    unload();
 #ifndef _MSC_VER
     _fd = open(filename, O_RDONLY, (int)0400);
 #else
@@ -1178,13 +1201,16 @@ public:
     off_t size = lseek_getsize(_fd);
     if (size == -1) {
       set_error_from_errno(error, "Unable to get size");
+      _close_fd();
       return false;
     } else if (size == 0) {
       set_error_from_errno(error, "Size of file is zero");
+      _close_fd();
       return false;
     } else if (size % _s) {
       // Something is fishy with this index!
       set_error_from_errno(error, "Index size is not a multiple of vector size. Ensure you are opening using the same metric you used to create the index.");
+      _close_fd();
       return false;
     }
 
@@ -1196,7 +1222,13 @@ public:
       annoylib_showUpdate("prefault is set to true, but MAP_POPULATE is not defined on this platform");
 #endif
     }
-    _nodes = (Node*)mmap(0, size, PROT_READ, flags, _fd, 0);
+    void* mapped = mmap(0, size, PROT_READ, flags, _fd, 0);
+    if (mapped == MAP_FAILED) {
+      set_error_from_errno(error, "Unable to mmap");
+      _close_fd();
+      return false;
+    }
+    _nodes = (Node*)mapped;
     _n_nodes = (S)(size / _s);
 
     // Find the roots by scanning the end of the file and taking the nodes with most descendants
